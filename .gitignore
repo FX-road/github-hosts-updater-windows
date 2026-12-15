@@ -1,0 +1,19 @@
+# Logs and backups
+*.log
+*.bak
+hosts.backup
+hosts.backup.*
+
+# Local config / secrets
+.env
+*.local.*
+
+# Editors / OS
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# PowerShell
+*.ps1xml
