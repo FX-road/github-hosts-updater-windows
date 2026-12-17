@@ -18,7 +18,7 @@
 ## 特性
 
 - **自动拉取 IP 列表**：默认使用社区维护的 [GitHub520](https://github.com/521xueweihan/GitHub520) hosts 源
-- **写入前实测**：对候选 IP 做 TCP 443 握手测试，只挑能连上的写入，每个域名最多保留 2 个（一主一备）
+- **写入前实测**：对候选 IP 做 TLS 握手 + 真实 HTTP HEAD 请求，只保留能打开 GitHub 的地址，并按延迟排序取最快的 2 个（一主一备）
 - **保留原 hosts**：只替换 GitHub 相关条目（`# --- github start/end ---` 标记之间），其余内容原样保留
 - **自动备份**：写入前把原 hosts 备份为 `hosts.backup`
 - **每日自动刷新**：`install.ps1` 注册计划任务，每天 09:00 以 SYSTEM 身份运行（不弹 UAC）
@@ -100,7 +100,7 @@ powershell -ExecutionPolicy Bypass -File .\update_github_hosts.ps1
 └──────────┬───────────┘
            ▼
 ┌──────────────────────┐
-│ TCP 443 测速          │  每个域名选 2 个可连通的
+│ TLS + HTTP 测速          │  每个域名选 2 个最快可用的
 └──────────┬───────────┘
            ▼
 ┌──────────────────────┐
