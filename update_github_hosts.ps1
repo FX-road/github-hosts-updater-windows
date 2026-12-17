@@ -40,7 +40,7 @@ $MarkerEnd   = '# --- github end ---'
 
 # Candidate IP pools. Measured at run time; unreachable IPs are skipped.
 $Preferred = [ordered]@{
-    'github.com'                    = @('20.27.177.113','20.200.245.247','20.26.156.215','4.237.22.38','140.82.112.4','140.82.113.3','140.82.113.4','140.82.114.3','140.82.114.4','20.205.243.166','20.248.137.48','140.82.121.3','140.82.121.4','20.207.73.82')
+    'github.com'                    = @('20.26.156.215','4.237.22.38','20.200.245.247','20.27.177.113','140.82.112.4','140.82.113.3','140.82.113.4','140.82.114.3','140.82.114.4','20.205.243.166','20.248.137.48','140.82.121.3','140.82.121.4','20.207.73.82','140.82.112.3')
     'api.github.com'                = @('20.205.243.168','140.82.112.6','140.82.113.6')
     'codeload.github.com'           = @('20.205.243.165','140.82.112.9','140.82.113.9','140.82.121.9')
     'raw.githubusercontent.com'     = @('185.199.109.133','185.199.108.133','185.199.111.133','185.199.110.133')
@@ -59,16 +59,37 @@ function Write-Log {
     if (-not $Quiet) { Write-Host $line }
 }
 
-function Test-Tcp {
-    param([string]$Ip, [int]$Port = 443, [int]$TimeoutMs = $TcpTimeoutMs)
+function Test-Https {
+    param([string]$Ip, [string]$HostName, [int]$Port = 443, [int]$TimeoutMs = $TcpTimeoutMs)
     $client = New-Object System.Net.Sockets.TcpClient
     try {
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $ar = $client.BeginConnect($Ip, $Port, $null, $null)
-        if (-not $ar.AsyncWaitHandle.WaitOne($TimeoutMs)) { return $false }
+        if (-not $ar.AsyncWaitHandle.WaitOne($TimeoutMs)) { return -1 }
         $client.EndConnect($ar)
-        return $true
+        $client.ReceiveTimeout = $TimeoutMs
+        $client.SendTimeout = $TimeoutMs
+        $callback = [System.Net.Security.RemoteCertificateValidationCallback]{
+            param($sender, $certificate, $chain, $sslPolicyErrors)
+            return $true
+        }
+        $ssl = New-Object System.Net.Security.SslStream($client.GetStream(), $false, $callback)
+        $ssl.AuthenticateAsClient($HostName)
+        $req = "HEAD / HTTP/1.1`r`nHost: $HostName`r`nConnection: close`r`n`r`n"
+        $bytes = [Text.Encoding]::ASCII.GetBytes($req)
+        $ssl.Write($bytes, 0, $bytes.Length)
+        $ssl.Flush()
+        $buf = New-Object byte[] 128
+        $n = $ssl.Read($buf, 0, $buf.Length)
+        $ssl.Close()
+        if ($n -le 0) { return -1 }
+        $line = [Text.Encoding]::ASCII.GetString($buf, 0, $n).Split("`r`n")[0]
+        if ($line -match '^HTTP/1\.[01] 2\d\d|^HTTP/1\.[01] 3\d\d') {
+            return [int]$sw.ElapsedMilliseconds
+        }
+        return -1
     } catch {
-        return $false
+        return -1
     } finally {
         $client.Close()
     }
@@ -135,10 +156,13 @@ try {
         }
 
         $picked = New-Object System.Collections.Generic.List[string]
+        $live = @()
         foreach ($ip in $cands) {
-            if ($picked.Count -ge 2) { break }
-            if (Test-Tcp -Ip $ip) { $picked.Add($ip) }
+            
+            $ms = Test-Https -Ip $ip -HostName $hostName
+            if ($ms -ge 0) { $live += [pscustomobject]@{ Ip = $ip; Ms = $ms } }
         }
+        foreach ($item in ($live | Sort-Object Ms | Select-Object -First 2)) { $picked.Add($item.Ip) }
         if ($picked.Count -eq 0 -and $map.ContainsKey($hostName)) {
             foreach ($ip in $map[$hostName]) { $picked.Add($ip) }
         }
